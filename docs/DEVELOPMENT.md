@@ -127,8 +127,9 @@ packet, the cluster/HUD profile and its settings file), `rvc_return` (the key-fr
 `entry_label` (REQ-091 B8: the entry name follows the phone kind), `dpi_menu` (REQ-091 B10: the dpi button's cycle and
 files), `aa_mic` (REQ-091 B9: the car microphone's conversion to 16 kHz mono for the Assistant), `autostart`
 (REQ-091 A5: the service's request and the page's boot hold), `phone_call` (REQ-091 A3: the phone's call in the
-cluster - phone.state, display name, duration, character-safe cut) and `volume_osd` (REQ-091 B6: the volume popup
-above the picture - osd.state, the flap guard, the osd.map rules).
+cluster - phone.state, display name, duration, character-safe cut), `volume_osd` (REQ-091 B6: the volume popup
+above the picture - osd.state, the flap guard, the osd.map rules) and `hold_policy` (REQ-091 B7: hold re-entry
+and the safety net's retries when iDrive leaves the Android Auto page).
 `tests/host/check_hmi_resources.py` checks the page package (XML ids and references, text ids per language, Korean text),
 `check_dpi_page.py` checks the button's page part (page 31, action 27, models 71/72, unique ids, every reference, text
 ids 31..38 in every language) and `check_capture.sh` compiles `aa_mic.cpp` and `aa_video_capture.cpp` against a stand-in

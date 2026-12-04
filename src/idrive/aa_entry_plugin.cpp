@@ -20,6 +20,7 @@
 #include "nbt_image_abi.hpp"
 #include "dpi_menu.hpp"
 #include "entry_label.hpp"
+#include "hold_policy.hpp"
 #include "autostart.h"
 #include <fcntl.h>
 #include <unistd.h>
@@ -63,6 +64,10 @@ const char* const kRequest="/fs/ram3/nbt-aa-request";
 const char* const kHidden="/fs/ram3/nbt-aa-hidden";
 const char* const kState="/fs/ram3/nbt-aa-state";
 const char* const kLeave="/fs/ram3/nbt-aa-leave";
+// REQ-091 B7: what the page does when iDrive leaves a hold state, and the safety net's retries, live in hold_policy.hpp.
+// Off: knob-isolation.off in the package directory gives the behaviour before B7 back (split screen 1.5 s apart, hide
+// when the safety net runs out), without a rebuild.
+const char* const kKnobIsolationOff="/var/opt/hmi/data/rw/NbtAndroidAutoRT/knob-isolation.off";
 // REQ-091 A5: boot.sh writes autostart.mode (unless autostart.off is in the package) and native_service then writes the
 // request itself when a phone is on USB. The page has to bring Android Auto in front by itself, because no page was
 // opened: one hold after autostart.delay (default 30 s; the HMI is not up before ~26 s), at most 3 in the first two
@@ -292,6 +297,7 @@ public:
     Checker checker;
     Verifier verifier;
     Quick quick;
+    hold_policy::State policy;   // REQ-091 B7: hold losses and the safety net's retries
     BootHold bootHold;
     CallGuard callGuard;
     unsigned evIdx, evUses;   // the pool event in use and how often it was sent (kept for the whole HMI run)
@@ -435,7 +441,7 @@ public:
         if(focused)e->focusMask|=1u<<s->idx; else e->focusMask&=~(1u<<s->idx);
         e->lastFocusMs=now_ms();
         plog(focused?"hold focus 1, level":"hold focus 0, level",(int)s->idx);
-        if(focused){unlink(kLeave);unlink(kHidden);e->ignoredHolds=0;e->startPolling(500);}
+        if(focused){unlink(kLeave);unlink(kHidden);e->ignoredHolds=0;hold_policy::on_hold_focused(e->policy);e->startPolling(500);}
         else e->check(150);            // decide after the HMI has finished its transition (see Checker)
         return true;
     }
@@ -450,19 +456,36 @@ void Checker::run() {
     pending=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;    // BACK only climbed one hold level: nothing to do
     readStatus(&e->running);
-    if(unlink(kLeave)==0){plog("check: leave key");touch(kHidden);return;}
-    if(e->running&&e->holdVisible()){
-        // tilt right puts the iDrive focus into the split screen: taken back at once, so a normal tilt right is not noticed
-        // in Android Auto; a second tilt within 1.5 s still reaches the split screen menu (user request 2026-11-08: not
-        // aggressive, the HMI stopped honouring a flood of these events before)
-        long long tm=now_ms();
-        if(tm-e->lastSideHoldMs>=1500){e->lastSideHoldMs=tm;e->hold("check: side panel/popup -> hold");}
-        else plog("check: side panel/popup, waiting");
+    const bool leave=unlink(kLeave)==0;
+    if(leave)plog("check: leave key");
+    if(access(kKnobIsolationOff,F_OK)==0){
+        // before REQ-091 B7
+        if(leave){touch(kHidden);return;}
+        if(e->running&&e->holdVisible()){
+            long long tm=now_ms();
+            if(tm-e->lastSideHoldMs>=1500){e->lastSideHoldMs=tm;e->hold("check: side panel/popup -> hold");}
+            else plog("check: side panel/popup, waiting");
+            return;
+        }
+        if(e->running&&e->entryFocused){e->hold("check: entry page reached -> hold");return;}
+        plog("check: page left");
+        touch(kHidden);
         return;
     }
-    if(e->running&&e->entryFocused){e->hold("check: entry page reached -> hold");return;}
-    plog("check: page left");
-    touch(kHidden);                                        // the page was left: hide the picture
+    // REQ-091 B7: back on a hold state at once, whatever took the focus - the turns and presses have nowhere to land
+    // there. At most every 700 ms, and the page's 40/min guard still applies.
+    const hold_policy::Action a=hold_policy::on_focus_lost(e->policy,e->running,e->holdVisible(),e->entryFocused,leave,
+                                                          now_ms(),700,40);
+    if(a==hold_policy::kReHold){
+        plog("check: hold state left -> back at once",e->policy.reholds);
+        e->lastSideHoldMs=now_ms();
+        e->hold("knob: hold state left -> hold");
+    } else if(a==hold_policy::kNone){
+        e->check(250);                                        // too soon: look again in a moment
+    } else {
+        plog("check: giving iDrive back");
+        touch(kHidden);
+    }
 }
 void Quick::run() {
     pending=false;
@@ -477,9 +500,25 @@ void Quick::run() {
 void Verifier::run() {
     pending=false;
     if(!e||e->stopping||!e->app||e->holdFocused())return;
-    plog("verify: no hold state focused -> hide");
-    ++e->ignoredHolds;
-    touch(kHidden);
+    readStatus(&e->running);
+    if(access(kKnobIsolationOff,F_OK)==0){
+        plog("verify: no hold state focused -> hide");
+        ++e->ignoredHolds;
+        touch(kHidden);
+        return;
+    }
+    // REQ-091 B7: the picture stays and the page tries again (twice more) instead of hiding at once - a hidden picture
+    // still left the turns on the page underneath. Only after that, or when Android Auto does not run, it is hidden.
+    const hold_policy::Action a=hold_policy::on_verify_failed(e->policy,e->running,now_ms(),400,3);
+    if(a==hold_policy::kReHold){
+        plog("verify: trying again instead of hiding",e->policy.failures);
+        e->lastHoldMs=-100000;
+        e->hold("knob: retry after a failed hold");
+    } else if(a==hold_policy::kHide){
+        plog("verify: no hold state focused -> hide",e->policy.failures);
+        ++e->ignoredHolds;
+        touch(kHidden);
+    }
 }
 // REQ-091 A5: is a phone on USB as native_service sees it? (nbt-aa-state, rewritten every 2 s while it runs)
 bool phonePresent() {
