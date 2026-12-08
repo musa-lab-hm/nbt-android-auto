@@ -222,3 +222,37 @@ tx 1. Der Entfernungsbalken erscheint erst unter 1 km.
   - `--demo` zeigt feste Testdaten.
   - `--frames` zeichnet Testrahmen in 0x21, 0x23 und 0x1D.
   - `--bmp VARIANTE INST STRASSE` dient zum Testen der C04/C05-Varianten.
+
+## Other cars and non-Latin text: runtime settings (REQ-091 A4 / REQ-122, code complete, not car-tested)
+
+Until REQ-091 everything above was hard-wired to the 6WB: FBlock `0x82` instance `00` in the MOST header, payload
+instances `0x1A`/`0x1B`/`0x1C` for street/distance/unit, and every text as ISO-8859-15 with characters outside
+Latin-1 replaced by `?`. A Korean road name therefore arrived as `?????`. `src/android_auto/knob/cluster_hud.*` now
+keeps every one of those values in a profile read at start, so a car test is a settings file or one command line and
+no rebuild:
+
+| setting (`cluster.conf`) | command line | default (6WB) | F10 6WA + windshield HUD (unverified) |
+|---|---|---|---|
+| `profile` | `--profile 6wb\|6wa-hud` | `6wb` | `6wa-hud` |
+| `fblock` | `--fblock 00\|02` | `00` | `02` (or `00` — to be confirmed on car) |
+| `encoding` | `--enc iso\|utf16\|utf8` | `iso` (0x01) | `utf16` (0x00) |
+| `street`/`dist`/`unit` | - | `0x1A`/`0x1B`/`0x1C` | `0x1A`/`0x1B`/`0` |
+| `dist_unit` | - | `0` | `1` (one field, max 5 characters) |
+| `icons`, `lanes`, `bar`, `area` | - | on | off / `0` |
+| `street_chars` | - | `15` | `15` |
+
+**Priority & car-unverified notice (REQ-122):** Both the upstream `v2026.12.08` `nbt_cluster` rebuild and these F10
+6WA + HUD defaults (`fblock=0x02`, `encoding=utf16`) are **not car-tested**. Priority 1 is confirming windshield HUD
+routing (`0x82/00` vs `0x82/02`) on a real 6WA car; Priority 2 is Korean road-name encoding (`utf16` vs `utf8`).
+`/var/opt/hmi/data/rw/NbtAndroidAutoRT/cluster.conf` is copied into RAM by `scripts/nbt-aa-boot.sh`; without it the
+car-verified 6WB defaults remain active (which is also the rollback, or `--conf /dev/null`).
+
+One-command car verification order (nothing else running, active route):
+
+```
+./nbt_cluster --fblock 02 --texttest utf16 1A "강남대로"     # 0x82/02, UTF-16, street field
+./nbt_cluster --fblock 00 --texttest utf16 1A "강남대로"     # 0x82/00, UTF-16, street field
+./nbt_cluster --fblock 02 --texttest utf8 1A "강남대로"      # 0x82/02, UTF-8
+```
+
+**Host tests** (encoding, 0x210 packet layout, HUD matrix, Korean 15-char cut, settings): `sh tests/host/run.sh`.

@@ -248,6 +248,18 @@ differ because that release adds to them (see the CHANGELOG).
 identical apart from the symbol table (file names). `nbt_hwvideo` differs on purpose: the source has one more
 read-only diagnostic option (`--registry-all`, 2026-11-08) than the shipped program.
 
+## Host tests
+
+Parts of `nbt_cluster` (`cluster_hud`) that do not touch the head unit are tested on any host PC (C++98, no QNX, no car):
+
+```sh
+sh tests/host/run.sh
+```
+
+Covers text encodings (`iso`/`utf16`/`utf8`), the `0x210` text packet wire bytes, the `82/00` vs `82/02` HUD profile
+matrix, Korean 15-character boundary cutting, and `config/cluster-f10-6wa-hud.conf` parsing. `g++`, `clang++`, or
+`zig c++` is enough.
+
 ## Installer and release
 
 1. `build_all.py` runs `python installer/make_payload.py <version> --built build/qnx-build-<time> --pem-dir local/pem`

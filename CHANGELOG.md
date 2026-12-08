@@ -2,6 +2,19 @@
 
 Versions are named after the build date of the installer payload.
 
+## Unreleased (REQ-122 · A4 rebase on v2026.12.08)
+
+Code complete, **not car-tested** (both the upstream `v2026.12.08` `nbt_cluster` rebuild and the F10 6WA + HUD
+defaults remain unverified on a real car): every value a car decides is a runtime setting, and the default keeps
+the car-verified 6WB behaviour (`0x82/00`, ISO-8859-15).
+
+- **A4 rebased onto `0476a9d1` (`v2026.12.08`):** `nbt_cluster` reads a runtime profile (`--profile 6wb|6wa-hud`,
+  `--fblock 00|02`, `--enc iso|utf16|utf8`, `cluster.conf`) via `src/android_auto/knob/cluster_hud.{hpp,cpp}`.
+  `scripts/build_qnx.py` now compiles `cluster_hud.cpp` into `nbt_cluster` (replacing the removed `build-qnx.sh` hook),
+  and `scripts/nbt-aa-boot.sh` copies `cluster.conf` into RAM when present. Priority 1: 6WA windshield HUD instance
+  (`0x82/00` vs `0x82/02`, to confirm on car via `--texttest`); Priority 2: Korean road names in UTF-16BE / UTF-8 with
+  character-boundary 15-char truncation. Rollback: delete `cluster.conf` or pass `--conf /dev/null`.
+
 ## 2026.12.08 (pre-release)
 
 **New base: Valentin Radu's fork.** From this version on the package is built from the tree of
