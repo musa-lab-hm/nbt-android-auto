@@ -168,6 +168,10 @@ cd $R
 NBT_VID_DPI=$DPI NBT_VID_INSETS=0,180,0,0 LD_LIBRARY_PATH=/opt/mm/lib:/opt/mm/lib/cinemo:/lib:/usr/lib ./native_service </dev/null >$R/native.log 2>&1 &
 echo "native_service started pid=$!"
 
+# REQ-091 A4 / REQ-122: cluster/HUD profile from the persistent package into RAM. Without cluster.conf nbt_cluster
+# uses the car-verified 6WB defaults (that is also the rollback).
+if test -e $P/cluster.conf; then cp $P/cluster.conf $R/cluster.conf; fi
+
 # Android Auto turn-by-turn in the instrument cluster (arrow, distance, street, road shield, lanes; nbt_cluster draws only
 # while the phone guides and yields to the iDrive navigation). Disable: touch $P/cluster-off
 if test -f $P/nbt_cluster -a ! -e $P/cluster-off; then
